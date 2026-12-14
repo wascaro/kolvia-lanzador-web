@@ -14,6 +14,7 @@ interface Ctx {
   rol: Rol | null;          // rol en el grupo actual (null para el super administrador)
   esSuper: boolean;
   esAdmin: boolean;         // admin del grupo actual o super
+  puedeLanzar: boolean;     // el administrador le habilitó el lanzador (o es admin)
   elegirGrupo: (id: string) => void;
   recargar: () => Promise<void>;
   salir: () => Promise<void>;
@@ -30,6 +31,7 @@ export function SesionProvider({ children }: { children: ReactNode }) {
   const [persona, setPersona] = useState<Persona | null>(null);
   const [grupos, setGrupos] = useState<Grupo[]>([]);
   const [roles, setRoles] = useState<Record<string, Rol>>({});
+  const [habilitados, setHabilitados] = useState<Record<string, boolean>>({});
   const [grupoId, setGrupoId] = useState<string | null>(null);
 
   const cargar = useCallback(async () => {
@@ -42,12 +44,13 @@ export function SesionProvider({ children }: { children: ReactNode }) {
     if (!p) { await sb.auth.signOut(); setEstado('fuera'); return; }
     const [{ data: g }, { data: m }] = await Promise.all([
       sb.from('grupos').select('id,nombre,meta_semanal').order('nombre'),
-      sb.from('miembros').select('grupo_id,rol').eq('persona_id', p.id).is('fecha_salida', null),
+      sb.from('miembros').select('grupo_id,rol,lanzador_habilitado').eq('persona_id', p.id).is('fecha_salida', null),
     ]);
     const lista = (g ?? []) as Grupo[];
     setPersona(p as Persona);
     setGrupos(lista);
     setRoles(Object.fromEntries((m ?? []).map((x) => [x.grupo_id, x.rol as Rol])));
+    setHabilitados(Object.fromEntries((m ?? []).map((x) => [x.grupo_id, !!x.lanzador_habilitado])));
     const guardado = lsGet(LS_GRUPO);
     setGrupoId((actual) => [actual, guardado].find((id) => id && lista.some((x) => x.id === id)) ?? lista[0]?.id ?? null);
     setEstado('dentro');
@@ -69,11 +72,12 @@ export function SesionProvider({ children }: { children: ReactNode }) {
     const rol = esSuper || !grupo ? null : roles[grupo.id] ?? null;
     return {
       estado, persona, grupos, grupo, rol, esSuper, esAdmin: esSuper || rol === 'admin',
+      puedeLanzar: !esSuper && !!grupo && (rol === 'admin' || !!habilitados[grupo.id]),
       elegirGrupo: (id) => { setGrupoId(id); lsSet(LS_GRUPO, id); },
       recargar: cargar,
       salir: async () => { await supabase().auth.signOut(); setEstado('fuera'); setPersona(null); setGrupos([]); },
     };
-  }, [estado, persona, grupos, roles, grupoId, cargar]);
+  }, [estado, persona, grupos, roles, habilitados, grupoId, cargar]);
 
   return <C.Provider value={valor}>{children}</C.Provider>;
 }

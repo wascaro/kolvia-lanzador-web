@@ -4,6 +4,7 @@ import { Icono } from '@/components/Icono';
 import { Hoja } from '@/components/Hoja';
 import { Burbuja } from '@/components/Burbuja';
 import { copiarTexto, useToast } from '@/components/Toast';
+import { EsperaLanzador } from '@/components/EsperaLanzador';
 import { useSesion } from '@/lib/sesion';
 import { supabase } from '@/lib/supabase';
 import {
@@ -27,7 +28,7 @@ const franjas = (esHoy: boolean) => {
   return out;
 };
 
-export default function Lanzar() {
+function Formulario() {
   const { grupo, persona } = useSesion();
   const toast = useToast();
   const [st, setSt] = useState<Estado>(vacio);
@@ -247,4 +248,9 @@ export default function Lanzar() {
       </Hoja>
     </>
   );
+}
+
+export default function Lanzar() {
+  const { puedeLanzar } = useSesion();
+  return puedeLanzar ? <Formulario /> : <EsperaLanzador />;
 }

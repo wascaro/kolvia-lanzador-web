@@ -9,10 +9,13 @@ import type { NombreIcono } from '@/lib/iconos';
 import { useSesion } from '@/lib/sesion';
 import { supabase } from '@/lib/supabase';
 import { inicial } from '@/lib/dominio';
+import { MOSTRAR_SERVICIOS } from '@/lib/config';
+import { useLogoGrupo } from '@/lib/logo';
 
 
 export default function ShellApp({ children }: { children: ReactNode }) {
-  const { estado, persona, grupo, grupos, rol, esSuper, esAdmin, elegirGrupo, salir } = useSesion();
+  const { estado, persona, grupo, grupos, rol, esSuper, esAdmin, puedeLanzar, elegirGrupo, salir } = useSesion();
+  const { logo, cargado: logoListo } = useLogoGrupo(grupo?.id);
   const ruta = usePathname();
   const router = useRouter();
   const [hojaGrupo, setHojaGrupo] = useState(false);
@@ -24,11 +27,12 @@ export default function ShellApp({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (estado !== 'dentro') return;
     if (esSuper && (ruta === '/lanzar' || ruta === '/servicios')) router.replace('/reporte');
+    if (!MOSTRAR_SERVICIOS && ruta === '/servicios') router.replace(esSuper ? '/reporte' : '/lanzar');
     if (!esAdmin && ruta === '/gestion') router.replace('/lanzar');
   }, [estado, esSuper, esAdmin, ruta, router]);
 
   useEffect(() => {
-    if (!persona || !grupo || esSuper) return;
+    if (!MOSTRAR_SERVICIOS || !persona || !grupo || esSuper) return;
     let vivo = true;
     void supabase().from('servicios').select('id', { count: 'exact', head: true })
       .eq('grupo_id', grupo.id).eq('lanzado_por', persona.id).eq('estado', 'abierto')
@@ -42,11 +46,11 @@ export default function ShellApp({ children }: { children: ReactNode }) {
 
   const tabs: { href: string; icono: NombreIcono; texto: string; visible: boolean; badge?: number }[] = [
     { href: '/lanzar', icono: 'send', texto: 'Lanzar', visible: !esSuper },
-    { href: '/servicios', icono: 'list-checks', texto: 'Servicios', visible: !esSuper, badge: pendientes },
+    { href: '/servicios', icono: 'list-checks', texto: 'Servicios', visible: !esSuper && MOSTRAR_SERVICIOS, badge: pendientes },
     { href: '/reporte', icono: 'chart-column', texto: 'Reporte', visible: true },
     { href: '/gestion', icono: 'settings', texto: 'Gestión', visible: esAdmin },
   ];
-  const conBarra = ruta === '/lanzar';
+  const conBarra = ruta === '/lanzar' && puedeLanzar;
   const rolTexto = esSuper ? 'Super administrador' : rol === 'admin' ? 'Administrador' : 'Usuario';
 
   return (
@@ -54,8 +58,9 @@ export default function ShellApp({ children }: { children: ReactNode }) {
       <div className="wrap">
         <header className="top">
           <div className="brand">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img className="logo-img" src="/kolvia-icon.png" alt="Kolvia" />
+            <span className="logo-img" role={logoListo ? 'img' : undefined} aria-hidden={logoListo ? undefined : true}
+              aria-label={logoListo ? (logo && grupo ? `Logo de ${grupo.nombre}` : 'Kolvia') : undefined}
+              style={logoListo ? { backgroundImage: `url("${logo ?? '/kolvia-icon.png'}")` } : undefined} />
             <div className="bt"><b>Lanzador</b>
               <button type="button" className="gsub" onClick={() => setHojaGrupo(true)} aria-label="Cambiar de grupo">
                 {grupo ? grupo.nombre : 'Sin grupo'}<Icono n="chevron-down" />

@@ -12,8 +12,9 @@ def jwt(sub): return f"{b64({'alg':'HS256','typ':'JWT'})}.{b64({'sub':sub,'role'
 
 GRUPO = {"id": "g1", "nombre": "Lobos", "meta_semanal": 10}
 PERSONAS = {
-  "3001111111": {"id": "p-ana", "nombre": "Ana Pérez", "celular": "3001111111", "es_super": False, "auth": "u-ana", "rol": "usuario"},
+  "3001111111": {"id": "p-ana", "nombre": "Ana Pérez", "celular": "3001111111", "es_super": False, "auth": "u-ana", "rol": "usuario", "habilitado": True},
   "3002222222": {"id": "p-beto", "nombre": "Beto Admin", "celular": "3002222222", "es_super": False, "auth": "u-beto", "rol": "admin"},
+  "3005555555": {"id": "p-carla", "nombre": "Carla Espera", "celular": "3005555555", "es_super": False, "auth": "u-carla", "rol": "usuario", "habilitado": False},
   "3004444444": {"id": "p-sup", "nombre": "Super", "celular": "3004444444", "es_super": True, "auth": "u-sup", "rol": None},
 }
 NUEVO = "3003333333"
@@ -55,7 +56,7 @@ def handler(route, req):
     if path.endswith("/functions/v1/pin-acceso"):
         c, cod = body["celular"], body["codigo"]
         if c == NUEVO and body.get("crear"):
-            PERSONAS[NUEVO] = {"id": "p-nuevo", "nombre": "Nora Nueva", "celular": NUEVO, "es_super": False, "auth": "u-nuevo", "rol": "usuario"}
+            PERSONAS[NUEVO] = {"id": "p-nuevo", "nombre": "Nora Nueva", "celular": NUEVO, "es_super": False, "auth": "u-nuevo", "rol": "usuario", "habilitado": True}
         p = PERSONAS.get(c)
         if not p: return ok({"error": {"code": "credenciales", "message": "Celular o código incorrectos"}}, 401)
         if cod != "1234": return ok({"error": {"code": "credenciales", "message": "Celular o código incorrectos"}}, 401)
@@ -74,9 +75,9 @@ def handler(route, req):
     if path.endswith("/rest/v1/miembros"):
         sel = q.get("select", [""])[0]
         if "personas(" in sel:
-            return ok([{"persona_id": p["id"], "rol": p["rol"] or "usuario", "fecha_ingreso": "2026-11-02", "personas": {"nombre": p["nombre"], "celular": p["celular"], "auth_user_id": p["auth"]}} for p in PERSONAS.values() if not p["es_super"]] +
-                      [{"persona_id": SIN_NUMERO["id"], "rol": "usuario", "fecha_ingreso": "2026-12-08", "personas": {"nombre": SIN_NUMERO["nombre"], "celular": None, "auth_user_id": None}}])
-        return ok([{"grupo_id": "g1", "rol": me["rol"]}] if me and me["rol"] else [])
+            return ok([{"persona_id": p["id"], "rol": p["rol"] or "usuario", "lanzador_habilitado": p.get("habilitado", False), "fecha_ingreso": "2026-11-02", "personas": {"nombre": p["nombre"], "celular": p["celular"], "auth_user_id": p["auth"]}} for p in PERSONAS.values() if not p["es_super"]] +
+                      [{"persona_id": SIN_NUMERO["id"], "rol": "usuario", "lanzador_habilitado": False, "fecha_ingreso": "2026-12-08", "personas": {"nombre": SIN_NUMERO["nombre"], "celular": None, "auth_user_id": None}}])
+        return ok([{"grupo_id": "g1", "rol": me["rol"], "lanzador_habilitado": me.get("habilitado", False)}] if me and me["rol"] else [])
     if path.endswith("/rest/v1/servicios"):
         if req.method == "HEAD" or "count" in req.headers.get("prefer", ""):
             n = sum(1 for s in servicios if s["estado"] == "abierto")
@@ -86,6 +87,19 @@ def handler(route, req):
     if m:
         fn = m.group(1)
         if fn == "metricas_semana": return ok(metricas(sub))
+        if fn == "serie_semanal":
+            sem = ["2026-10-26", "2026-11-02", "2026-11-09", "2026-11-16", "2026-11-23", "2026-11-30", "2026-12-07"]
+            datos = {"p-ana": ("Ana Pérez", [10, 12, 8, 15, 9, 14, 3], [2, 3, 5, 1, 4, 2, 1]), "p-beto": ("Beto Admin", [6, 4, 7, 5, 4, 3, 4], [5, 6, 8, 7, 6, 6, 6])}
+            filas = [{"persona_id": k, "nombre": n, "semana": w, "aportes": a, "tomado": t} for k, (n, A, T) in datos.items() if k == "p-ana" or sub == "u-beto" for w, a, t in zip(sem, A, T)]
+            return ok([f for f in filas if f["persona_id"] == "p-ana"] if sub != "u-beto" else filas)
+        if fn == "flujo_semana":
+            if body["p_semana"] == "2026-11-23": return ok({"origen": "calculado", "publicaciones": 0, "tomadas": 0, "aportes": 0, "dias": [{"fecha": "2026-11-23", "publicadas": 0, "tomadas": 0}] * 7, "horas_pico": [], "expresos": {"publicados": 0, "tomados": 0}, "senales": []})
+            return ok({"origen": "calculado", "publicaciones": 40, "tomadas": 12, "aportes": 51,
+                       "dias": [{"fecha": f"2026-11-{30 + i if i == 0 else '0' + str(i)}", "publicadas": v, "tomadas": t} for i, (v, t) in enumerate([(8, 3), (6, 2), (5, 1), (9, 3), (4, 1), (5, 2), (3, 0)])],
+                       "horas_pico": [6, 17, 5], "expresos": {"publicados": 4, "tomados": 1},
+                       "senales": [{"titulo": "Beto Admin", "texto": "9 publicaciones, 8 sin tomar"}, {"titulo": "Ana Pérez", "texto": "6 publicaciones, 5 sin tomar"}]})
+        if fn == "cambiar_logo_grupo":
+            GRUPO["logo"] = body["p_logo"]; return route.fulfill(status=204, headers=cors)
         if fn == "companeros": return ok([{"persona_id": "p-ana", "nombre": "Ana Pérez"}, {"persona_id": "p-beto", "nombre": "Beto Admin"}, {"persona_id": "p-luis", "nombre": "Luis Joven"}])
         if fn == "lanzar_servicio":
             n = len(servicios) + 23
@@ -95,9 +109,15 @@ def handler(route, req):
             for s in servicios:
                 if s["id"] == body["p_servicio"]: s["estado"], s["tomado_por"] = "asignado", body["p_tomado_por"]
             return route.fulfill(status=204, headers=cors)
-        if fn in ("agregar_miembro", "agregar_miembro_sin_celular", "asignar_celular", "quitar_miembro", "cambiar_rol", "liberar_servicio", "cancelar_servicio", "crear_grupo"):
+        if fn in ("agregar_miembro", "agregar_miembro_sin_celular", "asignar_celular", "quitar_miembro", "habilitar_lanzador", "cambiar_fecha_ingreso", "cambiar_rol", "liberar_servicio", "cancelar_servicio", "crear_grupo"):
             return ok("00000000-0000-0000-0000-000000000000")
     return route.fulfill(status=404, headers=cors, body="{}")
+
+def guardar_img(page, ruta):
+    page.evaluate("window.__img = null")
+    page.get_by_role("button", name="Copiar imagen").locator("visible=true").click()
+    page.wait_for_function("window.__img", timeout=15000)
+    open(ruta, "wb").write(base64.b64decode(page.evaluate("window.__img").split(",")[1]))
 
 def teclear(page, codigo):
     for d in codigo: page.get_by_role("button", name=d, exact=True).click()
@@ -115,6 +135,7 @@ def main():
     with sync_playwright() as pw:
         br = pw.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
         ctx = br.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, locale="es-CO", timezone_id="America/Bogota")
+        ctx.add_init_script("""navigator.clipboard.write = async (items) => { const b = await items[0].getType('image/png'); window.__img = await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); }); };""")
         errores = []
         page = ctx.new_page(); page.on("pageerror", lambda e: errores.append(str(e)))
         page.on("console", lambda m: errores.append(m.text) if m.type == "error" and "mock.supabase" not in m.text and "Failed to load resource" not in m.text else None)
@@ -163,22 +184,101 @@ def main():
         # 4. Reporte (usuario)
         page.get_by_role("link", name=re.compile("Reporte")).click(); page.wait_for_selector("[data-testid=aportes]")
         chequear("usuario ve solo su reporte", page.locator("text=Reporte del grupo").count() == 0 and page.get_by_test_id("aportes").inner_text() == "10")
-        page.screenshot(path="/tmp/e2e_reporte_usuario.png")
-        page.get_by_role("button", name="Semana anterior").click(); page.wait_for_timeout(300); chequear("semana siguiente deshabilitada en la actual", True)
+        page.wait_for_selector(".ev-svg")
+        chequear("usuario ve sus gráficas de evolución", page.locator(".ev-svg").count() == 2 and page.locator(".ev-chip").count() == 3)
+        chequear("resumen de evolución correcto", "Semanas cumplidas" in page.inner_text(".ev-chips") and page.locator(".ev-msg").count() == 1)
+        chequear("la gráfica describe los datos para lectores de pantalla", "Meta 10" in page.locator(".ev-svg").first.get_attribute("aria-label"))
+        page.screenshot(path="/tmp/e2e_reporte_usuario.png", full_page=True)
+        page.get_by_role("button", name="Semana siguiente").click(); page.wait_for_selector("[data-testid=semana-en-curso]")
+        chequear("la semana en curso no muestra datos ni estados", page.locator("[data-testid=aportes]").count() == 0 and page.locator(".pill").count() == 0)
+        chequear("no se puede avanzar más allá de la semana en curso", page.get_by_role("button", name="Semana siguiente").is_disabled())
+
+        # 4b. Usuario sin habilitar
+        page.get_by_role("button", name="Mi cuenta").click(); page.get_by_role("button", name="Cerrar sesión").click(); page.wait_for_url("**/login")
+        entrar(page, "3005555555"); page.wait_for_url("**/reporte", timeout=15000)
+        chequear("sin habilitar entra directo al reporte", page.url.endswith("/reporte"))
+        page.get_by_role("link", name=re.compile("Lanzar")).click(); page.wait_for_selector("[data-testid=espera-lanzador]")
+        chequear("sin habilitar ve la pantalla de espera, no el lanzador", page.locator("text=¿Qué vas a lanzar?").count() == 0)
+        page.screenshot(path="/tmp/e2e_espera.png")
 
         # 5. Admin
         page.get_by_role("button", name="Mi cuenta").click(); page.get_by_role("button", name="Cerrar sesión").click(); page.wait_for_url("**/login")
         entrar(page, "3002222222"); page.wait_for_url("**/lanzar", timeout=15000)
         chequear("admin ve Gestión", page.locator("nav.tabs a", has_text="Gestión").count() == 1)
         page.get_by_role("link", name=re.compile("Reporte")).click(); page.wait_for_selector("text=Reporte del grupo")
-        page.wait_for_selector(".person"); chequear("admin ve a los 3 integrantes", page.locator(".person").count() == 3)
+        page.wait_for_selector("[data-testid=fila-cumplimiento]"); chequear("admin ve el cumplimiento de los 3 integrantes", page.locator("[data-testid=fila-cumplimiento]").count() == 3)
+        chequear("un solo label con el total de aportes, sin cuadros", page.get_by_test_id("total-aportes").locator("visible=true").inner_text().strip() == "14 aportes en la semana")
         chequear("estados visibles", all(t in page.inner_text("main") for t in ("Cumplió", "Crítico", "Nuevo ingreso")))
+        chequear("desglose por tipo y 1ª semana", "6 pas, 1 exp" in page.inner_text("main") and page.locator(".tag1").count() >= 1)
+        chequear("orden por aportes (Ana primero)", "Ana Pérez" in page.locator("[data-testid=fila-cumplimiento]").first.inner_text())
+        chequear("filtro con conteos", "Crítico1" in page.locator(".filtro").inner_text().replace("\n", "").replace(" ", "") or page.locator(".filtro button", has_text="Crítico").count() == 1)
+        page.locator(".filtro button", has_text="Crítico").click()
+        chequear("filtrar por Crítico deja solo a Beto", page.locator("[data-testid=fila-cumplimiento]").count() == 1 and "Beto" in page.inner_text("[data-testid=fila-cumplimiento]"))
+        guardar_img(page, "/tmp/e2e_img_cumplimiento_critico.png")
+        page.locator(".filtro button", has_text="Todos").click(); chequear("Todos vuelve a mostrar a los 3", page.locator("[data-testid=fila-cumplimiento]").count() == 3)
+        guardar_img(page, "/tmp/e2e_img_cumplimiento.png")
+        page.get_by_placeholder("Buscar integrante").fill("anita"); chequear("buscador sin coincidencias avisa", page.locator("text=Nadie coincide").count() == 1 and page.locator("[data-testid=fila-cumplimiento]").count() == 0)
+        page.get_by_placeholder("Buscar integrante").fill("pérez"); chequear("buscador ignora tildes y mayúsculas", page.locator("[data-testid=fila-cumplimiento]").count() == 1)
+        page.get_by_placeholder("Buscar integrante").fill("")
+        page.screenshot(path="/tmp/e2e_cumplimiento.png", full_page=True)
+        page.get_by_role("tab", name="Flujo y señales").click(); page.wait_for_selector(".flujo-dias")
+        chequear("flujo: 7 días y 2 señales", page.locator(".flujo-dias > div").count() == 7 and page.locator(".senal").count() == 2)
+        guardar_img(page, "/tmp/e2e_img_flujo.png")
+        page.screenshot(path="/tmp/e2e_flujo.png", full_page=True)
+        page.get_by_role("button", name="Semana anterior").click(); page.wait_for_selector("[data-testid=flujo-vacio]"); chequear("semana sin flujo muestra aviso", True)
+        page.get_by_role("button", name="Semana siguiente").click(); page.wait_for_selector(".flujo-dias")
+        page.get_by_role("tab", name="Tarjetas").click(); page.wait_for_selector(".person")
+        chequear("tarjetas: 3 integrantes", page.locator(".person").count() == 3)
+        page.locator(".filtro button", has_text="Cumplió").click(); chequear("el filtro también aplica a tarjetas", page.locator(".person").count() == 1)
+        page.locator(".filtro button", has_text="Todos").click()
+        page.get_by_role("tab", name="Global").click(); page.wait_for_selector("[data-testid=panorama-aportes]")
+        chequear("global: panorama con 6 semanas cerradas", page.locator("[data-testid=panorama-aportes] > div").count() == 6)
+        guardar_img(page, "/tmp/e2e_img_panorama.png")
+        page.screenshot(path="/tmp/e2e_global.png", full_page=True)
+        page.get_by_role("tab", name="Por integrante").click(); page.wait_for_selector("[data-testid=matriz]")
+        chequear("matriz: 4 integrantes", page.locator("[data-testid=matriz] tbody tr").count() == 4)
+        guardar_img(page, "/tmp/e2e_img_matriz.png")
+        page.get_by_role("tab", name="Promedios").click(); page.wait_for_selector(".prom")
+        chequear("promedio 5 semanas lista a los 4 integrantes", page.locator(".prom").count() == 4 and page.locator(".semchip").count() == 20)
+        chequear("promedio de Ana = 11,6 y cumple", "11,6" in page.locator(".prom").first.inner_text() and "Cumple" in page.locator(".prom").first.inner_text())
+        chequear("quien ingresó después aparece como Nuevo", "Nuevo" in page.locator(".prom").last.inner_text())
+        page.get_by_role("button", name="Ver progreso de Ana Pérez").click(); page.wait_for_selector(".prom + .ev-card, .ev-svg")
+        chequear("promedio: el admin ve la gráfica de progreso de un integrante", page.locator(".ev-svg").locator("visible=true").count() == 2)
+        page.get_by_role("button", name="Ver progreso de Ana Pérez").click()
+        page.get_by_placeholder("Buscar integrante").fill("luis"); chequear("buscador en promedio", page.locator(".prom").count() == 1)
+        page.get_by_placeholder("Buscar integrante").fill("")
+        guardar_img(page, "/tmp/e2e_img_promedio.png")
+        page.get_by_role("button", name="Toda la historia").click(); page.wait_for_selector(".prom"); chequear("promedio de toda la historia sin chips semanales", page.locator(".semchip").count() == 0)
+        guardar_img(page, "/tmp/e2e_img_promedio_historia.png")
+        page.screenshot(path="/tmp/e2e_promedio.png", full_page=True)
+        page.get_by_role("tab", name="Por semana").click(); page.get_by_role("tab", name="Tarjetas").click(); page.wait_for_selector(".person")
+        chequear("admin no ve gráficas hasta pedirlas", page.locator(".ev-svg").count() == 0)
+        page.get_by_role("button", name="Ver evolución de Ana Pérez").click(); page.wait_for_selector(".ev-svg")
+        chequear("admin ve la evolución de un integrante", page.locator(".ev-svg").count() == 2 and "Aportes por semana" in page.inner_text(".ev-card"))
         page.screenshot(path="/tmp/e2e_reporte_admin.png", full_page=True)
         page.get_by_role("link", name=re.compile("Gestión")).click(); page.wait_for_selector("text=Agregar integrante")
         page.wait_for_selector("text=Sin número"); chequear("persona sin número con acción de asignar", page.get_by_role("button", name="Asignar número").count() == 1)
+        page.get_by_placeholder("Buscar integrante").locator("visible=true").fill("carla"); chequear("buscador en gestión", page.locator("text=Carla Espera").locator("visible=true").count() == 1 and page.locator("text=Ana Pérez").locator("visible=true").count() == 0)
+        page.get_by_placeholder("Buscar integrante").locator("visible=true").fill("")
+        chequear("el admin ve los interruptores de lanzador", page.get_by_role("switch").count() == 3)
+        chequear("gestión muestra la fecha de ingreso", "Ingresó el 2 nov 2026" in page.inner_text("main"))
+        page.get_by_role("button", name="Fecha de ingreso").first.click(); page.wait_for_selector(".sheet input[type=date]")
+        page.locator(".sheet input[type=date]").fill("2026-11-28"); page.get_by_role("button", name="Guardar fecha").click(); page.wait_for_selector("text=Fecha de ingreso actualizada")
+        chequear("se puede corregir la fecha de ingreso", page.locator(".sheet").count() == 0)
+        page.get_by_role("switch", name=re.compile("sin habilitar")).first.click(); page.wait_for_selector("text=Lanzador habilitado para")
         page.get_by_role("button", name="Asignar número").click(); page.get_by_label("Celular", exact=True).fill("3005550000"); page.screenshot(path="/tmp/e2e_asignar_num.png")
         page.get_by_role("button", name="Guardar número").click(); page.wait_for_selector("text=Número asignado")
         page.screenshot(path="/tmp/e2e_gestion.png", full_page=True)
+        page.get_by_label("Subir logo del grupo").set_input_files("/tmp/logo_prueba.png"); page.wait_for_selector("text=Logo actualizado")
+        chequear("el logo subido queda como propio", page.get_by_role("button", name="Quitar logo").count() == 1 and "Logo propio" in page.inner_text("main"))
+        chequear("el logo se guardó como PNG reducido", str(GRUPO.get("logo", "")).startswith("data:image/png;base64,") and len(GRUPO["logo"]) < 150000)
+        page.screenshot(path="/tmp/e2e_gestion_logo.png", full_page=True)
+        page.get_by_role("link", name=re.compile("Reporte")).click(); page.get_by_role("tab", name="Cumplimiento").click(); page.wait_for_selector("[data-testid=fila-cumplimiento]")
+        guardar_img(page, "/tmp/e2e_img_logo.png")
+        chequear("el encabezado usa el logo del grupo", "data:image/png" in (page.locator(".top .logo-img").locator("visible=true").first.get_attribute("style") or ""))
+        page.evaluate("window.scrollTo(0, 600)"); page.wait_for_timeout(200)
+        chequear("el encabezado (nombre y logo) no se oculta al hacer scroll", page.evaluate("window.scrollY") > 100 and page.locator(".top").locator("visible=true").first.bounding_box()["y"] <= 1)
+        page.screenshot(path="/tmp/e2e_sticky.png"); page.evaluate("window.scrollTo(0, 0)")
 
         # 6. Primer ingreso
         page.get_by_role("button", name="Mi cuenta").click(); page.get_by_role("button", name="Cerrar sesión").click(); page.wait_for_url("**/login")

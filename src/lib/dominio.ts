@@ -100,6 +100,7 @@ export interface MetricaFila {
   tomado_pasajeros: number; tomado_expresos: number; tomado_encomiendas: number; tomado: number;
   neto: number; meta: number; cuota: number; balance: number | null;
   estado: 'cumplio' | 'no_cumple' | 'critico' | 'nuevo_ingreso'; motivo: string | null;
+  es_historico?: boolean; // dato del histórico importado: sin desglose por tipo
 }
 const plural = (n: number, s: string, p: string) => `${n} ${n === 1 ? s : p}`;
 
